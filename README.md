@@ -8,20 +8,20 @@ Features:
 - 🔍 chess.com-style **Game Review**: eval bar, best-move arrow, principal variation, move classifications (Brilliant / Great / Best / Excellent / Good / Inaccuracy / Mistake / Miss / Blunder), tallies per side, per-move accuracy and white/black averages. Keyboard navigation, PGN/FEN import, hint engine. Review and hints are powered by **Stockfish 19** running in a Web Worker.
 - 🎯 **Move-quality badges on the board**: every reviewed move keeps a small chess.com-style marker on its piece (`!!` brilliant, `!` great, `??` blunder, …), so the whole game's mistakes can be scanned at once instead of one move at a time. Badges follow their piece and disappear when it is captured.
 - ⚠ **Jump to the next mistake** with `[` / `]` (or the ⚠ ◀ / ⚠ ▶ buttons), plus a live review progress bar and an annotated move list beside the board.
+- ♟ **Promotion picker** (queen, rook, bishop or knight), sound toggle, arrow-key review navigation and an **✕ Exit review** button (or `Esc`) that returns to the live game.
 
 ## Run locally
 
 Open `index.html`, or serve the folder:
 
 ```bash
-cd chess-website
 npx serve .
 # or: python -m http.server 8000
 ```
 
 ## Deploy to GitHub Pages
 
-1. Put `index.html`, `styles.css` and `app.js` at the repository root.
+1. Put the site files at the repository root: `index.html`, `styles.css`, `app.js`, `sf-core.js`, `sf-review.js`, `stockfish-preload.js` and the `stockfish/` folder.
 2. **Settings → Pages → Deploy from branch → `main` / `/ (root)` → Save**.
 3. The site appears at `https://YOUR-USERNAME.github.io/<repo>/`.
 
@@ -42,10 +42,11 @@ Bots run on the same Stockfish 19 build, limited to their rating with Skill Leve
 
 ## Engine
 
-- **Evaluation:** material, piece-square tables, tapered king safety with a pawn shield, bishop pair, rooks on open/semi-open files, doubled/isolated/passed pawns, tempo.
-- **Search:** negamax alpha-beta with a transposition table, MVV-LVA ordering, killer moves, history heuristic, capture-only quiescence search with delta pruning, and iterative deepening (depth 4 for review, 5 for the top bot) under a time budget.
+All play, hints and review are powered by the vendored **Stockfish 19 lite** build. Bots use `Skill Level` (lower ratings) or `UCI_LimitStrength` + `UCI_Elo` (1500/1850) plus a depth/time budget; analysis always runs at full strength.
+
 - **Accuracy:** centipawn eval → win probability (`100 / (1 + e^(-0.0038·cp))`), win-probability loss per move, then `103.1668·e^(-0.04354·Δ) − 3.1669` clamped to 0–100.
 - Classification is based on win-probability drop, with Brilliant reserved for sound sacrifices that are also the best move and Great for a forced only-move.
+- A small in-page alpha-beta evaluator is kept as a fallback for the first move if the WASM engine has not finished loading; it never plays while Stockfish is active.
 
 ## Stockfish
 

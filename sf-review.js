@@ -7,6 +7,7 @@ if(!SF||!Orig){return;}
 var $=SF.$;
 var el=SF.el;
 var VAL={p:100,n:320,b:330,r:500,q:900,k:0};
+var STANDARD_FEN='rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 var TAGS={Brilliant:'!!',Great:'!',Best:'✓',Excellent:'✓',Good:'·',Book:'📖',Inaccuracy:'?!',Mistake:'?',Miss:'×',Blunder:'??'};
 var BOOK={e4:1,d4:1,Nf3:1,c4:1,g3:1,b3:1,e5:1,c5:1,e6:1,c6:1,d5:1,Nf6:1,Nc6:1,d6:1,g6:1,b6:1,a6:1,h6:1,Be7:1,Bb4:1,Bc5:1,Nd7:1,Be6:1,Bg7:1,'O-O':1,'O-O-O':1};
 var CLASS_COLORS={Brilliant:'#12b3b3',Great:'#5b8fd9',Best:'#9bc25a',Excellent:'#7fa650',Good:'#5f8f45',Book:'#a98545',Inaccuracy:'#f0b429',Mistake:'#e07020',Miss:'#e03b3b',Blunder:'#d32f2f'};
@@ -70,7 +71,7 @@ function renderSummary(r){
   if(!box||!r){return;}
   box.innerHTML='';
   var acc=el('div','accbox');
-  var items=[['White accuracy',SF.fmtAcc(SF.avg(r.wAcc))],['Black accuracy',SF.fmtAcc(SF.avg(r.bAcc))],['moves rated',String(r.classes.length)]];
+  var items=[['White accuracy',SF.fmtAcc(SF.avg(r.wAcc))],['Black accuracy',SF.fmtAcc(SF.avg(r.bAcc))],[r.classes.length===1?'move rated':'moves rated',String(r.classes.length)]];
   var i,d;
   for(i=0;i<items.length;i++){
     d=el('div');
@@ -159,8 +160,9 @@ function renderGraph(){
     hit.setAttribute('fill','transparent');hit.style.cursor='pointer';
     hit.setAttribute('data-ply',String(i));
     var ev=review.evals[i]||0;
+    var evTxt=Math.abs(ev)>=90000?'#':((ev>=0?'+':'')+(ev/100).toFixed(2));
     var title=document.createElementNS(ns,'title');
-    title.textContent=(i===0?'Start':review.sans[i-1])+' '+((ev>=0?'+':'')+(ev/100).toFixed(2))+(i>0&&review.classes[i-1]?' · '+review.classes[i-1]:'');
+    title.textContent=(i===0?'Start':review.sans[i-1])+' '+evTxt+(i>0&&review.classes[i-1]?' · '+review.classes[i-1]:'');
     hit.appendChild(title);
     hit.addEventListener('click',function(){renderReviewAt(parseInt(this.getAttribute('data-ply'),10));});
     svg.appendChild(hit);
@@ -177,22 +179,43 @@ function renderGraph(){
   graph.appendChild(svg);
   graph.appendChild(el('div','cap','Eval graph — above the line White is winning. Click any point to jump there.'));
 }
+function isStandardStart(fen){return !fen||fen===STANDARD_FEN;}
+function moveNo(i,startTurn,startFull){
+  var startW=startTurn!=='b';
+  var sideW=startW?(i%2===0):(i%2===1);
+  var num=(startFull||1)+Math.floor((i+(startW?0:1))/2);
+  return num+(sideW?'. ':'… ');
+}
 function renderMovesInto(box){
   if(!box||!review){return;}
   box.innerHTML='';
-  var i,li,t;
-  for(i=0;i<review.sans.length;i+=2){
-    li=document.createElement('li');
-    li.appendChild(document.createTextNode((i/2+1)+'. '+review.sans[i]));
-    t=review.classes[i];if(t){li.appendChild(tagSpan(t));}
-    if(review.sans[i+1]){
-      li.appendChild(document.createTextNode('  '+review.sans[i+1]));
-      t=review.classes[i+1];if(t){li.appendChild(tagSpan(t));}
+  var i,li,t,rated=review.classes.length;
+  if(!isStandardStart(review.startFen)){
+    for(i=0;i<review.sans.length;i++){
+      li=document.createElement('li');
+      li.appendChild(document.createTextNode(moveNo(i,review.startTurn,review.startFull)+review.sans[i]));
+      t=review.classes[i];if(t){li.appendChild(tagSpan(t));}
+      if(review.p===i+1){li.classList.add('cur');}
+      if(i<rated){(function(ply){li.onclick=function(){renderReviewAt(ply);};})(i+1);}
+      else{li.classList.add('unrated');}
+      box.appendChild(li);
     }
-    if(review.p>=i+1&&review.p<=i+2){li.classList.add('cur');}
-    (function(ply){li.onclick=function(){renderReviewAt(ply);};})(Math.min(i+2,review.sans.length));
-    box.appendChild(li);
+  }else{
+    for(i=0;i<review.sans.length;i+=2){
+      li=document.createElement('li');
+      li.appendChild(document.createTextNode((i/2+1)+'. '+review.sans[i]));
+      t=review.classes[i];if(t){li.appendChild(tagSpan(t));}
+      if(review.sans[i+1]){
+        li.appendChild(document.createTextNode('  '+review.sans[i+1]));
+        t=review.classes[i+1];if(t){li.appendChild(tagSpan(t));}
+      }
+      if(review.p>=i+1&&review.p<=i+2){li.classList.add('cur');}
+      if(i<rated){(function(ply){li.onclick=function(){renderReviewAt(ply);};})(Math.min(i+2,review.sans.length));}
+      else{li.classList.add('unrated');}
+      box.appendChild(li);
+    }
   }
+  if(box.id==='reviewMoves'){var head=$('reviewMovesHead');if(head){head.classList.remove('hidden');}}
   var curLi=box.querySelector('li.cur');
   if(curLi){
     var rb=box.getBoundingClientRect(),rc=curLi.getBoundingClientRect();
@@ -218,8 +241,18 @@ function drawBadges(map,curPly){
     badge=el('span','mvbadge '+info.cls+(info.ply===curPly?' cur':''),TAGS[info.cls]||'');
     badge.title=info.san+' — '+info.cls;
     badge.setAttribute('aria-label',info.san+' '+info.cls);
+    var base=cell.getAttribute('aria-label')||sq;
+    cell.setAttribute('aria-label',base+', '+info.san+' '+info.cls);
     cell.appendChild(badge);
   }
+}
+function clearReport(){
+  var sum=$('reviewSummary');if(sum){sum.innerHTML='';}
+  var lg=$('badgeLegend');if(lg){lg.innerHTML='';lg.classList.add('hidden');}
+  var rm=$('reviewMoves');if(rm){rm.innerHTML='';}
+  var head=$('reviewMovesHead');if(head){head.classList.add('hidden');}
+  var gr=$('sfGraph');if(gr){gr.innerHTML='';}
+  var acc=$('accLine');if(acc){acc.textContent='';}
 }
 function setProgress(done,total){
   var bar=$('reviewBar'),fill=$('reviewBarFill');
@@ -237,6 +270,8 @@ function hideProgress(){
 function showBoardNav(on){
   var bar=$('boardNav');
   if(bar){bar.classList.toggle('hidden',!on);}
+  var exitBtn=$('exitReviewBtn');
+  if(exitBtn){exitBtn.classList.toggle('hidden',!on);}
   if(document.body){document.body.classList.toggle('reviewnav',!!on);}
 }
 function jumpMistake(dir){
@@ -259,7 +294,7 @@ function renderReviewAt(p){
   if(!review){return;}
   p=Math.max(0,Math.min(review.classes.length,p));
   review.p=p;
-  var g=new Orig(),i,line,status,mv,map={},from,rank,cls;
+  var g=new Orig(review.startFen),i,line,status,mv,map={},from,rank,cls;
   for(i=0;i<p;i++){
     mv=g.move(review.sans[i]);
     if(!mv){continue;}
@@ -280,7 +315,11 @@ function renderReviewAt(p){
   status=$('status');
   if(status){
     if(p===0){status.textContent='Starting position';}
-    else{status.textContent=(p%2===1?'White':'Black')+' played '+review.sans[p-1]+' — '+(review.classes[p-1]||'');}
+    else{
+      var startW=review.startTurn!=='b';
+      var whitePlayed=startW?(p%2===1):(p%2===0);
+      status.textContent=(whitePlayed?'White':'Black')+' played '+review.sans[p-1]+' — '+(review.classes[p-1]||'');
+    }
   }
   if(line){SF.setBar({cp:line.cp,mate:line.mate},line.turn);}
   SF.drawArrow(line?line.best:null,false);
@@ -288,9 +327,10 @@ function renderReviewAt(p){
   renderGraph();
   var lbl=$('bMove');
   if(lbl){
-    lbl.textContent=p?('move '+p+'/'+review.classes.length):('start · '+review.classes.length+' moves');
+    var total=review.sans.length,rated=review.classes.length;
+    lbl.textContent=p?(('move '+p+'/'+total)+(rated<total?' · partial':'')):('start · '+total+' move'+(total===1?'':'s'));
     lbl.style.color=p?(CLASS_COLORS[review.classes[p-1]]||''):'';
-    lbl.title=p?('Move '+p+' of '+review.classes.length+' — '+(review.classes[p-1]||'')):'Start of the game';
+    lbl.title=p?('Move '+p+' of '+total+(rated<total?(' — '+rated+' of '+total+' move'+(total===1?'':'s')+' rated'):'')+' — '+(review.classes[p-1]||'')):'Start of the game';
   }
   showBoardNav(true);
   var lineEl=$('engineLine');
@@ -321,16 +361,27 @@ function sacrificeBefore(fen,uci,turn,whiteCp){
 function finishReview(){
   busy=false;
   SF.setRunning(false);
-  SF.setReviewShown(true);
+  var has=!!review;
+  SF.setReviewShown(has);
+  showBoardNav(has);
   var runBtn=$('runReviewBtn'),stopBtn=$('stopReviewBtn'),acc=$('accLine'),lineEl=$('engineLine');
   if(runBtn){runBtn.disabled=false;}
   if(stopBtn){stopBtn.classList.add('hidden');}
-  setProgress(1,1);
-  setTimeout(hideProgress,1200);
-  if(review){
-    renderSummary(review);
-    if(acc){acc.textContent='W '+SF.fmtAcc(SF.avg(review.wAcc))+' · B '+SF.fmtAcc(SF.avg(review.bAcc));}
-    renderReviewAt(review.p);
+  if(!has){
+    hideProgress();
+    clearReport();
+    if(lineEl){lineEl.textContent='Review stopped before the first position was analysed.';}
+    return;
+  }
+  renderSummary(review);
+  if(acc){acc.textContent='W '+SF.fmtAcc(SF.avg(review.wAcc))+' · B '+SF.fmtAcc(SF.avg(review.bAcc));}
+  renderReviewAt(review.p);
+  if(stopFlag){
+    hideProgress();
+    if(lineEl){lineEl.textContent='Review stopped — '+review.classes.length+' of '+review.sans.length+' move'+(review.sans.length===1?'':'s')+' rated.';}
+  }else{
+    setProgress(1,1);
+    setTimeout(hideProgress,1200);
     if(lineEl){lineEl.textContent='Stockfish review complete · '+depthText(review)+' · every move rated';}
   }
 }
@@ -338,12 +389,78 @@ function abortUI(){
   busy=false;
   runSeq++;
   hideProgress();
-  showBoardNav(!!review);
   SF.setRunning(false);
+  SF.setReviewShown(!!review);
+  showBoardNav(!!review);
   var runBtn=$('runReviewBtn'),stopBtn=$('stopReviewBtn'),t=$('engineLine');
   if(runBtn){runBtn.disabled=false;}
   if(stopBtn){stopBtn.classList.add('hidden');}
-  if(t){t.textContent='Review stopped.';}
+  if(review){
+    review.p=review.classes.length;
+    renderReviewAt(review.p);
+    if(t){t.textContent='Review stopped — '+review.classes.length+' of '+review.sans.length+' move'+(review.sans.length===1?'':'s')+' rated.';}
+  }else{
+    clearReport();
+    if(t){t.textContent='Review stopped.';}
+  }
+  if(SF.nudge){SF.nudge();}
+}
+/* Leaving review hands the board back to the live game, which still has its
+   click handlers, bot and eval bar. */
+function exitReview(){
+  stopFlag=true;
+  if(busy){runSeq++;busy=false;if(SF.stop){SF.stop();}}
+  review=null;
+  SF.setRunning(false);
+  SF.setReviewShown(false);
+  hideProgress();
+  showBoardNav(false);
+  var lg=$('badgeLegend');
+  if(lg){lg.innerHTML='';lg.classList.add('hidden');}
+  var runBtn=$('runReviewBtn');if(runBtn){runBtn.disabled=false;}
+  var stopBtn=$('stopReviewBtn');if(stopBtn){stopBtn.classList.add('hidden');}
+  clearReport();
+  var t=$('engineLine');if(t){t.textContent='Review closed — back to the live game.';}
+  if(window.__chessRedraw){window.__chessRedraw();}
+  else{var f=$('flipBtn');if(f){f.click();f.click();}}
+  var sq=document.querySelector('#board .sq[tabindex="0"]');
+  if(sq){try{sq.focus({preventScroll:true});}catch(e){sq.focus();}}
+  if(SF.nudge){SF.nudge();}
+}
+/* A new game, an undo or an import invalidates the reviewed line completely. */
+function clearReview(){
+  var had=!!review;
+  var wasRunning=busy;
+  stopFlag=true;
+  runSeq++;
+  busy=false;
+  if(SF.stop){SF.stop();}
+  review=null;
+  SF.setRunning(false);
+  SF.setReviewShown(false);
+  hideProgress();
+  showBoardNav(false);
+  clearReport();
+  var runBtn=$('runReviewBtn');if(runBtn){runBtn.disabled=false;}
+  var stopBtn=$('stopReviewBtn');if(stopBtn){stopBtn.classList.add('hidden');}
+  if(had){
+    /* redraw the live board that the review was covering (resign, new game,
+       undo, import). Only when a review was actually open, so the history-0
+       poll cannot trigger a render loop. */
+    if(window.__chessRedraw)window.__chessRedraw();
+  }
+  if(had||wasRunning){
+    var t=$('engineLine');if(t){t.textContent='Engine ready.';}
+    if(SF.nudge){SF.nudge();}
+  }
+}
+function reviewFen(){
+  if(!review){return null;}
+  var g=new Orig(review.startFen),i;
+  for(i=0;i<review.p;i++){
+    try{if(!g.move(review.sans[i])){break;}}catch(e){break;}
+  }
+  return g.fen();
 }
 function runDeepReview(){
   if(busy){return;}
@@ -352,28 +469,39 @@ function runDeepReview(){
   var sans=g.history();
   if(!sans.length){alert('Play some moves first (or load a PGN).');return;}
   busy=true;
+  /* a review pauses the living game; also cancel any pending legacy bot timer */
+  if(window.__clearBotTimers)window.__clearBotTimers();
   var myRun=++runSeq;
   SF.setRunning(true);
   SF.setReviewShown(false);
   stopFlag=false;
+  var hadReview=!!review;
   review=null;
   showBoardNav(false);
+  if(hadReview&&window.__chessRedraw){window.__chessRedraw();}
   var runBtn=$('runReviewBtn'),stopBtn=$('stopReviewBtn'),sum=$('reviewSummary'),lineEl=$('engineLine');
   if(runBtn){runBtn.disabled=true;}
   if(stopBtn){stopBtn.classList.remove('hidden');}
   var b0=budget();
-  if(sum){sum.innerHTML='';sum.appendChild(el('div','muted','Review ('+b0.label+'): Stockfish searches every move up to depth '+b0.depth+' ('+(b0.ms/1000).toFixed(1)+' s per position max)…'));}
+  clearReport();
+  if(sum){sum.appendChild(el('div','muted','Review ('+b0.label+'): Stockfish searches every move up to depth '+b0.depth+' ('+(b0.ms/1000).toFixed(1)+' s per position max)…'));}
   if(lineEl){lineEl.textContent='Loading Stockfish…';}
   setProgress(0,sans.length+1);
   var tab=$('tabAnalyse');
   if(tab&&$('panelAnalyse')&&$('panelAnalyse').classList.contains('hidden')){tab.click();}
+  /* the button that launched the review may now be hidden; keep keyboard focus */
+  if(tab&&$('panelAnalyse')&&!$('panelAnalyse').contains(document.activeElement)){tab.focus();}
   SF.startEngine().then(async function(){
     if(myRun!==runSeq){return;}
     if(lineEl){lineEl.textContent='Stockfish: searching position 1/'+(sans.length+1)+'…';}
-    var replay=new Orig();
+    var startFen=window.__startFen||STANDARD_FEN;
+    var replay=new Orig(startFen);
+    var startTurn=replay.turn();
+    var startFull=parseInt(String(startFen).split(' ')[5],10)||1;
     var first=await evalPos(replay.fen());
+    if(myRun!==runSeq){return;}
     if(stopFlag){if(lineEl){lineEl.textContent='Review stopped.';}finishReview();return;}
-    review={sans:sans,classes:[],lines:[first],evals:[first.white],counts:{w:{},b:{}},wAcc:[],bAcc:[],p:0,depths:[first.depth||0],ms:[first.ms||0],totalMs:first.ms||0};
+    review={sans:sans,classes:[],lines:[first],evals:[first.white],counts:{w:{},b:{}},wAcc:[],bAcc:[],p:0,depths:[first.depth||0],ms:[first.ms||0],totalMs:first.ms||0,startFen:startFen,startTurn:startTurn,startFull:startFull};
     setProgress(1,sans.length+1);
     var i,turn,legalBefore,before,mv,after,winBefore,winAfter,drop,side,cls,acc,isBest,isOnly,sac;
     for(i=0;i<sans.length;i++){
@@ -394,7 +522,7 @@ function runDeepReview(){
       winAfter=SF.winFor(after.white,turn);
       drop=Math.max(0,winBefore-winAfter);
       side=turn==='w'?'w':'b';
-      if(i<8&&BOOK[sans[i].replace(/[+#]/g,'')]){cls='Book';}
+              if(isStandardStart(startFen)&&i<8&&BOOK[sans[i].replace(/[+#]/g,'')]){cls='Book';}
       else{
         isBest=!!(before.best&&mv&&before.best===mv.from+mv.to+(mv.promotion||''));
         isOnly=legalBefore===1;
@@ -426,9 +554,13 @@ function runDeepReview(){
     hideProgress();
     SF.setRunning(false);
     SF.setReviewShown(false);
+    review=null;
+    clearReport();
+    showBoardNav(false);
     if(runBtn){runBtn.disabled=false;}
     if(stopBtn){stopBtn.classList.add('hidden');}
     if(lineEl){lineEl.textContent='Stockfish unavailable: '+e.message;}
+    if(SF.nudge){SF.nudge();}
   });
 }
 function init(){
@@ -437,7 +569,9 @@ function init(){
   function paintSpeed(){
     for(var k=0;k<speedBtns.length;k++){
       var btn=speedBtns[k];
-      if(btn.dataset.speed===reviewSpeed){btn.classList.add('active');}else{btn.classList.remove('active');}
+      var on=btn.dataset.speed===reviewSpeed;
+      btn.classList.toggle('active',on);
+      btn.setAttribute('aria-pressed',String(on));
     }
   }
   function wireSpeed(i){
@@ -471,12 +605,19 @@ function init(){
   nav('bNext',function(){if(review){renderReviewAt(review.p+1);}});
   nav('bPrevMist',function(){jumpMistake(-1);});
   nav('bNextMist',function(){jumpMistake(1);});
+  nav('bExit',exitReview);
+  nav('exitReviewBtn',exitReview);
+  /* app.js flips the live board first and our listener follows, so the reviewed
+     position is redrawn in the new orientation instead of vanishing. */
+  var fb=$('flipBtn');
+  if(fb){fb.addEventListener('click',function(){if(review){renderReviewAt(review.p);}});}
   var chk=$('showBestChk');
   if(chk){chk.onchange=null;chk.addEventListener('change',function(){if(review){var l=review.lines[review.p];SF.drawArrow(l?l.best:null,false);}});}
   document.addEventListener('keydown',function(e){
     if(!review){return;}
     var tag=(e.target&&e.target.tagName)||'';
     if(tag==='INPUT'||tag==='TEXTAREA'||tag==='SELECT'){return;}
+    if(e.key==='Escape'){e.preventDefault();exitReview();return;}
     if(e.key==='ArrowLeft'){e.preventDefault();renderReviewAt(review.p-1);}
     if(e.key==='ArrowRight'){e.preventDefault();renderReviewAt(review.p+1);}
     if(e.key==='['){e.preventDefault();jumpMistake(-1);}
@@ -489,7 +630,11 @@ function init(){
     var mo=new MutationObserver(function(){var b=$('reviewNowBtn');if(b&&!b.__sf){b.__sf=true;b.onclick=function(){var t=$('tabAnalyse');if(t){t.click();}runDeepReview();};}});
     mo.observe(rc,{childList:true,subtree:true});
   }
-  document.addEventListener('sf-newgame',function(){review=null;stopFlag=true;showBoardNav(false);if(SF.stop){SF.stop();}});
+  SF.reviewFen=reviewFen;
+  SF.exitReview=exitReview;
+  SF.isReviewBusy=function(){return busy;};
+  document.addEventListener('sf-newgame',clearReview);
+  document.addEventListener('sf-cleargame',clearReview);
 }
 init();
 })();

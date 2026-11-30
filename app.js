@@ -5,6 +5,11 @@
 const $=id=>document.getElementById(id);
 const boardEl=$('board'),arrowsEl=$('arrows'),statusEl=$('status'),moveListEl=$('moveList'),
 evalFill=$('evalFill'),evalNum=$('evalNum'),thinkingEl=$('thinking');
+if(!window.Chess){
+  if(statusEl)statusEl.textContent='Could not load the chess rules — check your connection and reload the page.';
+  if(boardEl)boardEl.innerHTML='<div style="padding:18px;color:#a49d92;text-align:center">The chess library (CDN) could not be loaded.<br>Check your connection and reload.</div>';
+  return;
+}
 
 /* ------------------------------------------------------------------ *
  *  Bots
@@ -20,8 +25,10 @@ const BOTS=[
 let game=new Chess();
 let mode='bot', botIdx=2, playerColor='w', orientation='w';
 let selected=null, legalCache=[];
-let myNetColor='w', peer=null, conn=null, isHost=false, netOn=false, gameOver=false, resultShown=false;
+let myNetColor='w', peer=null, conn=null, netOn=false, gameOver=false, resultShown=false;
 let soundOn=true, audioCtx=null;
+let botToken=0, promoEl=null, promoFrom=null, focusSq=null;
+const STANDARD_FEN='rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 
 const UNI={k:'♚',q:'♛',r:'♜',b:'♝',n:'♞',p:'♟︎'};
 const VAL={p:100,n:320,b:330,r:500,q:900,k:0};
@@ -293,12 +300,18 @@ function beep(freq,dur,type){
 function botDef(){return BOTS[botIdx];}
 function maybeBotMove(){
   if(gameOver||mode!=='bot')return;
+  if(window.SF&&SF.isReviewShown&&SF.isReviewShown())return;
   const bot=botDef();
   const botColor=playerColor==='w'?'b':'w';
   if(game.turn()!==botColor)return;
+  const token=++botToken;
   thinkingEl.classList.remove('hidden');
-  setTimeout(()=>{
+  (window.__setBotTimer||window.setTimeout)(()=>{
+    if(token!==botToken)return;
     thinkingEl.classList.add('hidden');
+    if(window.SF&&((SF.isReviewShown&&SF.isReviewShown())||(SF.isReviewBusy&&SF.isReviewBusy())))return;
+    /* the game, the mode or the side to move may have changed while we waited */
+    if(gameOver||mode!=='bot'||game.turn()!==botColor)return;
     const moves=game.moves({verbose:true});
     if(!moves.length)return;
     let picked;
@@ -328,8 +341,20 @@ function lastMoveSquares(){
   const l=h[h.length-1];
   return [l.from,l.to];
 }
+const PIECE_NAME={k:'king',q:'queen',r:'rook',b:'bishop',n:'knight',p:'pawn'};
+function squareAria(nm,p,legal){
+  const name=p?((p.color==='w'?'White ':'Black ')+PIECE_NAME[p.type]):'empty';
+  return nm+', '+name+(selected===nm?', selected':'')+(legal?', legal move':'');
+}
 function render(){
+  /* A shown review is a snapshot of the game: a live bot/peer update must not
+     repaint the live board underneath it. Exiting/clearing review turns this
+     flag off before asking for the live redraw. */
+  if(!window.__forceLiveRender&&window.SF&&window.SF.isReviewShown&&window.SF.isReviewShown())return;
+  const hadFocus=boardEl.contains(document.activeElement);
   boardEl.innerHTML='';
+  /* any board change makes an old hint/best-move arrow stale */
+  arrowsEl.innerHTML='';
   const b=game.board();
   const rows=orientation==='w'?[0,1,2,3,4,5,6,7]:[7,6,5,4,3,2,1,0];
   const cols=orientation==='w'?[0,1,2,3,4,5,6,7]:[7,6,5,4,3,2,1,0];
@@ -339,39 +364,80 @@ function render(){
     const d=document.createElement('div');
     d.className='sq '+(((r+c)%2===1)?'light':'dark');
     const nm=sqName(r,c);
+    d.dataset.sq=nm;
     if(last.indexOf(nm)>=0)d.classList.add('last');
     if(checkSq===nm)d.classList.add('check');
     if(selected===nm)d.classList.add('sel');
     if((orientation==='w'&&c===0)||(orientation==='b'&&c===7)){
-      const s=document.createElement('span');s.className='coord r';s.textContent=8-r;d.appendChild(s);
+      const s=document.createElement('span');s.className='coord r';s.textContent=8-r;s.setAttribute('aria-hidden','true');d.appendChild(s);
     }
     if((orientation==='w'&&r===7)||(orientation==='b'&&r===0)){
-      const s=document.createElement('span');s.className='coord f';s.textContent='abcdefgh'[c];d.appendChild(s);
+      const s=document.createElement('span');s.className='coord f';s.textContent='abcdefgh'[c];s.setAttribute('aria-hidden','true');d.appendChild(s);
     }
     const p=b[r][c];
     if(p){
       const s=document.createElement('span');s.className='pc';s.textContent=UNI[p.type];
-      d.appendChild(s);d.classList.add(p.color);
+      s.setAttribute('aria-hidden','true');d.appendChild(s);d.classList.add(p.color);
     }
-    if(legalCache.some(m=>m.to===nm)){
+    const isLegal=legalCache.some(m=>m.to===nm);
+    if(isLegal){
       const dot=document.createElement('span');
       dot.className=b[r][c]?'cap':'dot';d.appendChild(dot);
     }
+    d.tabIndex=-1;
+    d.setAttribute('role','button');
+    d.setAttribute('aria-label',squareAria(nm,p,isLegal));
+    if(selected===nm)d.setAttribute('aria-pressed','true');
     d.onclick=()=>onSquare(r,c);
     boardEl.appendChild(d);
   }
+  const first=boardEl.querySelector('.sq[data-sq="'+(focusSq||'e2')+'"]')||boardEl.querySelector('.sq');
+  if(first){first.tabIndex=0;if(hadFocus)first.focus({preventScroll:true});}
   renderMoves();updateStatus();
 }
+boardEl.addEventListener('keydown',e=>{
+  const cell=e.target&&e.target.closest?e.target.closest('.sq'):null;
+  if(!cell){return;}
+  if(e.key==='Enter'||e.key===' '||e.key==='Spacebar'){e.preventDefault();e.stopPropagation();cell.click();return;}
+  const cells=[].slice.call(boardEl.querySelectorAll('.sq'));
+  const i=cells.indexOf(cell);
+  let j=-1;
+  if(e.key==='ArrowLeft')j=i-1;
+  else if(e.key==='ArrowRight')j=i+1;
+  else if(e.key==='ArrowUp')j=i-8;
+  else if(e.key==='ArrowDown')j=i+8;
+  else if(e.key==='Home')j=i-(i%8);
+  else if(e.key==='End')j=i-(i%8)+7;
+  if(j<0||j>=cells.length){return;}
+  e.preventDefault();e.stopPropagation();
+  focusSq=cells[j].dataset.sq;
+  for(let k=0;k<cells.length;k++)cells[k].tabIndex=k===j?0:-1;
+  cells[j].focus();
+});
 
 function renderMoves(){
   moveListEl.innerHTML='';
   const h=game.history();
-  for(let i=0;i<h.length;i+=2){
-    const li=document.createElement('li');
-    let html=(i/2+1)+'. '+h[i];
-    if(h[i+1])html+=' &nbsp;'+h[i+1];
-    li.innerHTML=html;
-    moveListEl.appendChild(li);
+  const start=(window.__startFen||STANDARD_FEN).split(' ');
+  const standard=(window.__startFen||STANDARD_FEN)===STANDARD_FEN;
+  const startTurn=start[1]==='b'?'b':'w';
+  const startFull=parseInt(start[5],10)||1;
+  if(standard){
+    for(let i=0;i<h.length;i+=2){
+      const li=document.createElement('li');
+      let html=(i/2+1)+'. '+h[i];
+      if(h[i+1])html+=' &nbsp;'+h[i+1];
+      li.innerHTML=html;
+      moveListEl.appendChild(li);
+    }
+  }else{
+    for(let i=0;i<h.length;i++){
+      const li=document.createElement('li');
+      const whiteToMove=startTurn==='w'?i%2===0:i%2===1;
+      const num=startFull+Math.floor((i+(startTurn==='b'?1:0))/2);
+      li.textContent=num+(whiteToMove?'. ':'… ')+h[i];
+      moveListEl.appendChild(li);
+    }
   }
   moveListEl.scrollTop=moveListEl.scrollHeight;
 }
@@ -404,18 +470,81 @@ function setEvalBar(cp){
   const wv=100/(1+Math.exp(-0.004*cp));
   evalFill.style.height=wv+'%';
   evalNum.textContent=(cp>=0?'+':'')+(cp/100).toFixed(1);
-  evalNum.style.color=wv>55?'#fff':'#111';
 }
 /* ----------------------------- input ------------------------------ */
+function focusSquare(nm){
+  const el=boardEl.querySelector('.sq[data-sq="'+nm+'"]');
+  if(!el)return;
+  focusSq=nm;
+  boardEl.querySelectorAll('.sq').forEach(x=>{x.tabIndex=-1;});
+  el.tabIndex=0;
+  try{el.focus({preventScroll:true});}catch(err){el.focus();}
+}
+function closePromo(){
+  if(promoEl&&promoEl.parentNode)promoEl.parentNode.removeChild(promoEl);
+  promoEl=null;promoFrom=null;
+}
+function showPromo(from,to,color){
+  closePromo();
+  promoFrom={from:from,to:to};
+  const box=document.createElement('div');
+  box.className='promo';
+  box.setAttribute('role','dialog');
+  box.setAttribute('aria-label','Choose a piece to promote to');
+  [['q','♛','Queen'],['r','♜','Rook'],['b','♝','Bishop'],['n','♞','Knight']].forEach(([p,glyph,name])=>{
+    const b=document.createElement('button');
+    b.type='button';
+    b.className=color==='w'?'pw':'pb';
+    b.textContent=glyph;
+    b.title=name;
+    b.setAttribute('aria-label','Promote to '+name);
+    b.onclick=()=>{
+      if(!promoFrom)return;
+      const f=promoFrom.from,t=promoFrom.to;
+      closePromo();
+      selected=null;legalCache=[];
+      doMove(f,t,p);
+      focusSquare(t);
+    };
+    box.appendChild(b);
+  });
+  document.body.appendChild(box);
+  const cell=boardEl.querySelector('.sq[data-sq="'+to+'"]');
+  const r=cell?cell.getBoundingClientRect():boardEl.getBoundingClientRect();
+  const bw=box.offsetWidth,bh=box.offsetHeight;
+  const left=Math.min(window.innerWidth-bw-8,Math.max(8,r.left+r.width/2-bw/2));
+  let top=r.bottom+8;
+  if(top+bh>window.innerHeight-8)top=Math.max(8,r.top-bh-8);
+  box.style.left=left+'px';
+  box.style.top=top+'px';
+  promoEl=box;
+  const first=box.querySelector('button');
+  if(first)first.focus();
+  window.addEventListener('scroll',closePromo,{once:true,passive:true});
+  window.addEventListener('resize',closePromo,{once:true});
+}
+document.addEventListener('pointerdown',e=>{
+  if(promoEl&&!promoEl.contains(e.target))closePromo();
+},true);
+document.addEventListener('keydown',e=>{
+  if(promoEl&&e.key==='Escape'){
+    e.preventDefault();e.stopImmediatePropagation();
+    const t=promoFrom?promoFrom.to:null;
+    closePromo();
+    if(t)focusSquare(t);
+  }
+});
 function onSquare(r,c){
   if(gameOver)return;
   if(netOn&&game.turn()!==myNetColor)return;
   if(mode==='bot'&&game.turn()!==playerColor)return;
   const nm=sqName(r,c);
+  focusSq=nm;
   if(selected){
     const mv=legalCache.find(m=>m.to===nm);
     if(mv){
-      doMove(selected,nm,mv.promotion?'q':undefined);
+      if(mv.promotion){showPromo(selected,nm,game.turn());return;}
+      doMove(selected,nm,undefined);
       selected=null;legalCache=[];render();return;
     }
   }
@@ -444,59 +573,104 @@ function doMove(from,to,promo){
 
 /* -------------------------- game control -------------------------- */
 function newGame(quiet){
+  botToken++;
+  window.__resigned=false;
+  thinkingEl.classList.add('hidden');
   game=new Chess();selected=null;legalCache=[];gameOver=false;resultShown=false;
+  window.__startFen=game.fen();
+  if(window.__trackChess)window.__trackChess(game);
+  document.dispatchEvent(new Event('sf-newgame'));
   if(mode==='bot'&&playerColor==='random')playerColor=Math.random()<0.5?'w':'b';
+  window.__playerColor=(playerColor==='w'||playerColor==='b')?playerColor:null;
   orientation=(mode==='online')?myNetColor:(playerColor==='w'?'w':'b');
   $('resultCard').classList.add('hidden');
   $('accLine').textContent='';
   render();maybeBotMove();
-  if(!quiet&&netOn&&isHost&&conn&&conn.open){try{conn.send({t:'new'});}catch(e){}}
+  if(!quiet&&netOn&&conn&&conn.open){try{conn.send({t:'new'});}catch(e){}}
 }
 function endGame(msg){
   if(resultShown)return;
   resultShown=true;gameOver=true;
+  statusEl.textContent=msg;
   const rc=$('resultCard');rc.classList.remove('hidden');
-  rc.innerHTML='<b>'+msg+'</b><br><span class="muted">'+game.history().length+' plies • '+new Date().toLocaleTimeString()+'</span><br><button id="reviewNowBtn" class="primary">Analyse game</button>';
+  const plies=game.history().length;
+  rc.innerHTML='<b>'+msg+'</b><br><span class="muted">'+plies+(plies===1?' ply':' plies')+' • '+new Date().toLocaleTimeString()+'</span><br><button id="reviewNowBtn" class="primary">Analyse game</button>';
   const b=$('reviewNowBtn');
   if(b)b.onclick=()=>{const a=$('analyseBtn');if(a)a.click();};
 }
 function undo(){
   if(netOn)return alert('Undo is disabled online — start a new game instead.');
   if(!game.history().length)return;
+  botToken++;
+  window.__resigned=false;
+  thinkingEl.classList.add('hidden');
   game.undo();
   if(mode==='bot'&&game.history().length)game.undo();
-  gameOver=false;resultShown=false;$('resultCard').classList.add('hidden');render();
+  gameOver=false;resultShown=false;selected=null;legalCache=[];
+  $('resultCard').classList.add('hidden');
+  document.dispatchEvent(new Event('sf-cleargame'));
+  render();
 }
 
 /* --------------------------- tabs & setup -------------------------- */
 function switchTab(which){
-  for(const t of ['Play','Analyse','Bots'])$('tab'+t).classList.toggle('active',t===which);
+  for(const t of ['Play','Analyse','Bots']){
+    const btn=$('tab'+t);
+    const on=t===which;
+    btn.classList.toggle('active',on);
+    btn.setAttribute('aria-selected',String(on));
+    btn.tabIndex=on?0:-1;
+  }
   $('panelPlay').classList.toggle('hidden',which!=='Play');
   $('panelAnalyse').classList.toggle('hidden',which!=='Analyse');
   $('panelBots').classList.toggle('hidden',which!=='Bots');
+}
+/* Both pickers share one selected index; update them in place so the button
+   a keyboard user just activated is not torn out from under the focus. */
+function updateBotSelection(){
+  document.querySelectorAll('#botList .bot, #botTable .bot').forEach(el=>{
+    const on=+el.dataset.i===botIdx;
+    el.classList.toggle('active',on);
+    el.setAttribute('aria-pressed',String(on));
+  });
 }
 function buildBots(){
   const bl=$('botList');bl.innerHTML='';
   BOTS.forEach((b,i)=>{
     const btn=document.createElement('button');
     btn.className='bot'+(i===botIdx?' active':'');
+    btn.dataset.i=i;
+    btn.setAttribute('aria-pressed',String(i===botIdx));
     btn.innerHTML='<span class="avatar">'+b.avatar+'</span><span><span class="nm">'+b.name+
       '</span><br><span class="elo">Elo '+b.elo+' · '+b.sf+' · '+b.style+'</span></span>';
-    btn.onclick=()=>{botIdx=i;mode='bot';setModeUI();buildBots();buildBotTable();newGame();};
+    btn.onclick=()=>{
+      leaveOnline();botIdx=i;mode='bot';setModeUI();
+      updateBotSelection();
+      newGame();
+    };
     bl.appendChild(btn);
   });
 }
 function buildBotTable(){
   const t=$('botTable');
-  t.innerHTML=BOTS.map((b,i)=>'<div class="bot'+(i===botIdx?' active':'')+'" data-i="'+i+
-    '"><span class="avatar">'+b.avatar+'</span><span><span class="nm">'+b.name+' — '+b.elo+
+  t.innerHTML=BOTS.map((b,i)=>'<div class="bot'+(i===botIdx?' active':'')+'" data-i="'+i+'" role="button" tabindex="0" aria-pressed="'+(i===botIdx)+'">'+
+    '<span class="avatar">'+b.avatar+'</span><span><span class="nm">'+b.name+' — '+b.elo+
     '</span><br><span class="elo">'+b.style+'</span></span></div>').join('');
-  t.querySelectorAll('.bot').forEach(el=>el.onclick=()=>{
-    botIdx=+el.dataset.i;buildBots();buildBotTable();if(mode==='bot')newGame();
+  t.querySelectorAll('.bot').forEach(el=>{
+    el.onclick=()=>{
+      leaveOnline();botIdx=+el.dataset.i;
+      updateBotSelection();
+      if(mode==='bot')newGame();
+    };
+    el.onkeydown=e=>{if(e.key==='Enter'||e.key===' '||e.key==='Spacebar'){e.preventDefault();el.click();}};
   });
 }
 function setModeUI(){
-  document.querySelectorAll('#modeSeg button').forEach(b=>b.classList.toggle('active',b.dataset.mode===mode));
+  document.querySelectorAll('#modeSeg button').forEach(b=>{
+    const on=b.dataset.mode===mode;
+    b.classList.toggle('active',on);
+    b.setAttribute('aria-pressed',String(on));
+  });
   $('botSetup').classList.toggle('hidden',mode!=='bot');
   $('onlineSetup').classList.toggle('hidden',mode!=='online');
 }
@@ -509,6 +683,7 @@ function rndCode(){
   return s;
 }
 function hostGame(){
+  if(typeof Peer==='undefined'){$('netStatus').textContent='Online play needs the PeerJS CDN — check your connection.';return;}
   cleanupNet();
   const code=rndCode();
   const id='chesshub-v1-'+code;
@@ -522,14 +697,15 @@ function hostGame(){
   });
   peer.on('connection',c=>{conn=c;wireConn(true);});
   peer.on('error',e=>{$('netStatus').textContent='Net error: '+e.type;});
-  isHost=true;myNetColor='w';netOn=true;mode='online';setModeUI();orientation='w';
+  myNetColor='w';netOn=true;mode='online';setModeUI();orientation='w';
   $('leaveNetBtn').classList.remove('hidden');
   newGame(true);
 }
 function joinGame(){
+  if(typeof Peer==='undefined'){$('netStatus').textContent='Online play needs the PeerJS CDN — check your connection.';return;}
   const code=$('joinCode').value.trim().toUpperCase().replace(/[^A-Z0-9]/g,'');
   if(code.length<4)return alert('Enter the 6-letter code from your friend.');
-  cleanupNet(true);
+  cleanupNet();
   peer=new Peer();
   $('netStatus').textContent='Connecting…';
   peer.on('open',()=>{
@@ -537,7 +713,7 @@ function joinGame(){
     wireConn(false);
   });
   peer.on('error',e=>{$('netStatus').textContent='Could not join ('+e.type+'). Check the code.';});
-  isHost=false;myNetColor='b';netOn=true;mode='online';setModeUI();orientation='b';
+  myNetColor='b';netOn=true;mode='online';setModeUI();orientation='b';
   $('leaveNetBtn').classList.remove('hidden');
 }
 function wireConn(host){
@@ -546,57 +722,132 @@ function wireConn(host){
     newGame(true);render();
   });
   conn.on('data',d=>{
+    if(!d||typeof d!=='object')return;
+    function stopReviewForLiveMove(){
+      if(!window.SF)return;
+      var open=(SF.isReviewShown&&SF.isReviewShown())||(SF.isReviewBusy&&SF.isReviewBusy());
+      if(open&&SF.exitReview)SF.exitReview();
+    }
     if(d.t==='move'){
-      const made=game.move({from:d.from,to:d.to,promotion:d.promotion});
+      /* an opponent move ends any open/running review so the live game is what is shown */
+      stopReviewForLiveMove();
+      let made=null;
+      try{made=game.move({from:d.from,to:d.to,promotion:d.promotion});}catch(e){made=null;}
       if(made){gameOver=false;resultShown=false;beep(440,0.08);render();}
     }else if(d.t==='new'){
       newGame(true);
+    }else if(d.t==='resign'){
+      stopReviewForLiveMove();
+      if(!gameOver)endGame((myNetColor==='w'?'White':'Black')+' wins — opponent resigned');
     }
   });
   conn.on('close',()=>{$('netStatus').textContent='Friend disconnected.';});
 }
-function cleanupNet(keepPeer){
+function cleanupNet(){
   try{if(conn)conn.close();}catch(e){}
-  try{if(peer&&!keepPeer)peer.destroy();}catch(e){}
-  conn=null;
-  if(!keepPeer){peer=null;netOn=false;}
+  try{if(peer)peer.destroy();}catch(e){}
+  conn=null;peer=null;netOn=false;
+}
+/* switching to bots/local/analysis must not leave a friend hanging on a dead game */
+function leaveOnline(){
+  if(!netOn&&!peer&&!conn)return;
+  cleanupNet();
+  $('leaveNetBtn').classList.add('hidden');
+  $('myCode').classList.add('hidden');
+  $('copyCodeBtn').classList.add('hidden');
+  $('netStatus').textContent='';
 }
 
 /* ------------------------------ wire up ---------------------------- */
+function wireTabs(){
+  const tabs=[].slice.call(document.querySelectorAll('.tabs .tab'));
+  tabs.forEach((t,i)=>{
+    t.addEventListener('keydown',e=>{
+      if(e.key!=='ArrowRight'&&e.key!=='ArrowLeft')return;
+      e.preventDefault();e.stopPropagation();
+      const n=tabs[(i+(e.key==='ArrowRight'?1:tabs.length-1))%tabs.length];
+      n.focus();n.click();
+    });
+  });
+}
 $('tabPlay').onclick=()=>switchTab('Play');
 $('tabAnalyse').onclick=()=>switchTab('Analyse');
 $('tabBots').onclick=()=>switchTab('Bots');
+wireTabs();
 document.querySelectorAll('#modeSeg button').forEach(b=>b.onclick=()=>{
   mode=b.dataset.mode;
-  if(mode!=='online'&&netOn){cleanupNet();$('leaveNetBtn').classList.add('hidden');$('netStatus').textContent='';}
+  if(mode!=='online')leaveOnline();
   setModeUI();newGame();
 });
 document.querySelectorAll('#colorSeg button').forEach(b=>b.onclick=()=>{
-  document.querySelectorAll('#colorSeg button').forEach(x=>x.classList.remove('active'));
+  document.querySelectorAll('#colorSeg button').forEach(x=>{x.classList.remove('active');x.setAttribute('aria-pressed',String(x===b));});
   b.classList.add('active');
   playerColor=b.dataset.color==='random'?'random':b.dataset.color;
   newGame();
 });
 $('newBtn').onclick=()=>newGame();
 $('undoBtn').onclick=undo;
-$('flipBtn').onclick=()=>{orientation=orientation==='w'?'b':'w';render();};
+$('flipBtn').onclick=()=>{
+  orientation=orientation==='w'?'b':'w';
+  if(window.SF&&SF.isReviewShown&&SF.isReviewShown()){
+    /* draw the live board in the new orientation so the review listener can
+       read it and redraw the review the same way */
+    window.__forceLiveRender=true;
+    render();
+    window.__forceLiveRender=false;
+  }else{render();}
+};
 $('soundBtn').onclick=e=>{
   soundOn=!soundOn;
   e.target.classList.toggle('on',soundOn);
   e.target.textContent=soundOn?'🔊':'🔇';
+  e.target.setAttribute('aria-pressed',String(soundOn));
 };
 $('resignBtn').onclick=()=>{
   if(gameOver)return;
   const loser=netOn?(myNetColor==='w'?'White':'Black')
     :(mode==='bot'?(playerColor==='w'?'White':'Black'):(game.turn()==='w'?'White':'Black'));
+  botToken++;
+  window.__resigned=true;
+  thinkingEl.classList.add('hidden');
+  document.dispatchEvent(new Event('sf-cleargame'));
   endGame(loser+' resigned');
+  if(netOn&&conn&&conn.open){try{conn.send({t:'resign'});}catch(e){}}
 };
-$('pgnBtn').onclick=()=>{
-  navigator.clipboard.writeText(game.pgn()).then(()=>alert('PGN copied'));
-};
+function flash(btn,text){
+  if(!btn)return;
+  if(!btn.dataset.label)btn.dataset.label=btn.textContent;
+  btn.textContent=text;
+  clearTimeout(btn.__flash);
+  btn.__flash=setTimeout(()=>{btn.textContent=btn.dataset.label;},1300);
+}
+function copyText(text,btn,okText){
+  if(!navigator.clipboard||!navigator.clipboard.writeText){alert('Clipboard is not available in this browser.');return;}
+  navigator.clipboard.writeText(text).then(()=>flash(btn,okText)).catch(()=>alert('Could not copy — your browser blocked clipboard access.'));
+}
+/* PGN/FEN imports become a local analysis board: no bot may move into them and
+   any review of the previous game must go away. */
+function adoptGame(g,startFen){
+  game=g;
+  window.__resigned=false;
+  window.__startFen=startFen||STANDARD_FEN;
+  if(window.__trackChess)window.__trackChess(game);
+  selected=null;legalCache=[];gameOver=game.game_over();resultShown=false;
+  botToken++;
+  thinkingEl.classList.add('hidden');
+  leaveOnline();
+  mode='local';setModeUI();
+  $('resultCard').classList.add('hidden');
+  $('accLine').textContent='';
+  document.dispatchEvent(new Event('sf-cleargame'));
+  render();switchTab('Analyse');
+}
+$('pgnBtn').onclick=()=>copyText(game.pgn(),$('pgnBtn'),'✓ Copied');
 $('loadPgnBtn').onclick=()=>{
-  const v=$('pgnIn').value.trim();
+  let v=$('pgnIn').value.trim();
   if(!v)return;
+  /* Some exporters write a FEN header without SetUp; chess.js needs both. */
+  if(/\[FEN\s+"/i.test(v)&&!/\[SetUp\s+"/i.test(v))v=v.replace(/(\[FEN\s+"[^"]*"\])/i,'[SetUp "1"]\n$1');
   try{
     const g=new Chess();
     let ok=false;
@@ -604,25 +855,38 @@ $('loadPgnBtn').onclick=()=>{
     else if(g.loadPgn)ok=g.loadPgn(v);
     else ok=g.load(v);
     if(ok===false)throw new Error('bad pgn');
-    game=g;gameOver=game.game_over();resultShown=false;render();switchTab('Analyse');
+    let startFen=null;
+    try{const hd=g.header?g.header():{};startFen=hd.FEN||hd.fen||null;}catch(e){}
+    adoptGame(g,startFen);
   }catch(e){alert('Could not parse that PGN.');}
 };
 $('loadFenBtn').onclick=()=>{
   const v=$('fenIn').value.trim();
   if(!v)return;
   try{
+    const probe=new Chess();
+    if(probe.validate_fen){
+      const vf=probe.validate_fen(v);
+      if(!vf||!vf.valid)throw new Error(vf&&vf.error?vf.error:'bad fen');
+    }
     const g=new Chess(v);
-    game=g;resultShown=false;render();
-  }catch(e){alert('Bad FEN.');}
+    adoptGame(g,g.fen());
+  }catch(e){alert('Bad FEN'+(e&&e.message?': '+e.message:'.'));}
 };
 $('hostBtn').onclick=hostGame;
 $('joinBtn').onclick=joinGame;
-$('copyCodeBtn').onclick=()=>navigator.clipboard.writeText($('myCode').textContent);
+$('copyCodeBtn').onclick=()=>copyText($('myCode').textContent,$('copyCodeBtn'),'✓ Copied');
 $('leaveNetBtn').onclick=()=>{
-  cleanupNet();netOn=false;mode='bot';setModeUI();
-  $('leaveNetBtn').classList.add('hidden');$('netStatus').textContent='';
+  leaveOnline();mode='bot';setModeUI();
   newGame();
 };
+$('joinCode').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();joinGame();}});
+$('pgnIn').addEventListener('keydown',e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();$('loadPgnBtn').click();}});
+$('fenIn').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();$('loadFenBtn').click();}});
 
-buildBots();buildBotTable();setModeUI();render();
+window.__chessRedraw=render;
+window.__startFen=game.fen();
+buildBots();buildBotTable();setModeUI();
+if(window.__trackChess)window.__trackChess(game);
+render();
 })();

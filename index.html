@@ -3,34 +3,39 @@
 <head>
 <meta charset='utf-8'/>
 <meta name='viewport' content='width=device-width,initial-scale=1'/>
+<meta name='theme-color' content='#141311'/>
+<meta name='color-scheme' content='dark'/>
 <title>ChessHub — Play bots, friends & analyse</title>
 <meta name='description' content='Free chess: play Stockfish-powered bots, play friends online, and analyse every move like chess.com.'/>
-<link rel='stylesheet' href='./styles.css?v=polish8'/>
+<link rel='icon' href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='20' fill='%231d1b18'/%3E%3Ctext x='50' y='76' font-size='68' text-anchor='middle' fill='%23efeae0'%3E%E2%99%9E%3C/text%3E%3C/svg%3E"/>
+<link rel='stylesheet' href='./styles.css?v=polish23'/>
 <script src='https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js'></script>
 <script src='https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js'></script>
 </head>
 <body>
+<noscript><div class='status' style='max-width:560px;margin:20px auto'>ChessHub needs JavaScript enabled to run the board, bots and analysis.</div></noscript>
 <header class='topbar'>
   <div class='brand'>♞ ChessHub</div>
-  <nav class='tabs'>
-    <button id='tabPlay' class='tab active'>Play</button>
-    <button id='tabAnalyse' class='tab'>Analyse</button>
-    <button id='tabBots' class='tab'>Bots</button>
+  <nav class='tabs' role='tablist' aria-label='Sections'>
+    <button id='tabPlay' class='tab active' role='tab' aria-selected='true' aria-controls='panelPlay' tabindex='0'>Play</button>
+    <button id='tabAnalyse' class='tab' role='tab' aria-selected='false' aria-controls='panelAnalyse' tabindex='-1'>Analyse</button>
+    <button id='tabBots' class='tab' role='tab' aria-selected='false' aria-controls='panelBots' tabindex='-1'>Bots</button>
   </nav>
   <div class='top-actions'>
     <button id='flipBtn' title='Flip board'>⇅</button>
-    <button id='soundBtn' title='Sound' class='on'>🔊</button>
+    <button id='soundBtn' title='Sound' class='on' aria-pressed='true' aria-label='Toggle sound'>🔊</button>
   </div>
 </header>
 <main class='layout'>
   <section class='board-col'>
     <div class='eval-wrap'>
-      <div id='evalBar' class='evalbar'><div id='evalFill'></div><span id='evalNum'>0.0</span></div>
+      <div id='evalBar' class='evalbar' role='group' aria-label='Engine evaluation'><div id='evalFill'></div><span id='evalNum'>0.0</span></div>
       <div class='board-frame'>
-        <div id='board' class='board'></div>
-        <svg id='arrows' class='arrows' viewBox='0 0 8 8' preserveAspectRatio='none'></svg>
-        <div id='thinking' class='thinking hidden'>…</div>
+        <div id='board' class='board' role='group' aria-label='Chess board' aria-describedby='boardHelp'></div>
+        <svg id='arrows' class='arrows' viewBox='0 0 8 8' preserveAspectRatio='none' aria-hidden='true'></svg>
+        <div id='thinking' class='thinking hidden' aria-hidden='true'>…</div>
       </div>
+      <p id='boardHelp' class='sr-only'>Use the arrow keys to move between squares. Press Enter or Space to select a piece, move to a highlighted square, then press Enter or Space again to make the move.</p>
     </div>
     <div class='under-board'>
       <div id='boardNav' class='boardnav hidden'>
@@ -39,8 +44,9 @@
         <button id='bNext' title='Next move (→)' aria-label='Next move'>▶</button>
         <button id='bPrevMist' class='navbad' title='Previous mistake ([)' aria-label='Previous mistake'>⚠◀</button>
         <button id='bNextMist' class='navbad' title='Next mistake (])' aria-label='Next mistake'>⚠▶</button>
+        <button id='bExit' class='exitbtn' title='Exit review (Esc)' aria-label='Exit review'>✕</button>
       </div>
-      <div id='status' class='status'>White to move</div>
+      <div id='status' class='status' role='status' aria-live='polite'>White to move</div>
       <div class='row'>
         <button id='newBtn'>＋ New</button>
         <button id='undoBtn'>↩ Undo</button>
@@ -50,20 +56,20 @@
     </div>
   </section>
   <aside class='side-col'>
-    <div id='panelPlay' class='panel'>
+    <div id='panelPlay' class='panel' role='tabpanel' aria-labelledby='tabPlay'>
       <h2>Play</h2>
       <label class='lbl'>Mode</label>
-      <div class='seg' id='modeSeg'>
-        <button data-mode='bot' class='active'>🤖 Bot</button>
-        <button data-mode='local'>👥 2 Players</button>
-        <button data-mode='online'>🌐 Online</button>
+      <div class='seg' id='modeSeg' role='group' aria-label='Game mode'>
+        <button data-mode='bot' class='active' aria-pressed='true'>🤖 Bot</button>
+        <button data-mode='local' aria-pressed='false'>👥 2 Players</button>
+        <button data-mode='online' aria-pressed='false'>🌐 Online</button>
       </div>
       <div id='botSetup'>
         <label class='lbl'>Your colour</label>
-        <div class='seg' id='colorSeg'>
-          <button data-color='w' class='active'>White</button>
-          <button data-color='random'>Random</button>
-          <button data-color='b'>Black</button>
+        <div class='seg' id='colorSeg' role='group' aria-label='Your colour'>
+          <button data-color='w' class='active' aria-pressed='true'>White</button>
+          <button data-color='random' aria-pressed='false'>Random</button>
+          <button data-color='b' aria-pressed='false'>Black</button>
         </div>
         <label class='lbl'>Choose bot <span class='muted'>(Stockfish rated)</span></label>
         <div id='botList' class='botlist'></div>
@@ -76,7 +82,7 @@
         </div>
         <div id='myCode' class='code hidden'></div>
         <div class='row'>
-          <input id='joinCode' placeholder='Enter friend code e.g. AB12CD' maxlength='12'/>
+          <input id='joinCode' placeholder='Enter friend code e.g. AB12CD' maxlength='12' autocomplete='off' autocapitalize='characters' spellcheck='false' aria-label='Friend code'/>
           <button id='joinBtn'>Join</button>
         </div>
         <div id='netStatus' class='muted'></div>
@@ -88,52 +94,53 @@
         <span>Moves</span>
         <span id='accLine' class='muted'></span>
       </div>
-      <ol id='moveList' class='moves'></ol>
+      <ol id='moveList' class='moves' aria-label='Game moves'></ol>
       <div class='row wrap'>
         <button id='analyseBtn'>🔍 Analyse this game</button>
         <button id='pgnBtn'>📋 Copy PGN</button>
       </div>
       <div id='resultCard' class='result hidden'></div>
     </div>
-    <div id='panelAnalyse' class='panel hidden'>
+    <div id='panelAnalyse' class='panel hidden' role='tabpanel' aria-labelledby='tabAnalyse'>
       <h2>Analysis <span class='muted'>like chess.com</span></h2>
       <div class='muted' style='margin:6px 0'>Stockfish 19 · every move rated · accuracy + eval graph</div>
       <label class='lbl'>Review speed</label>
-      <div class='seg' id='speedSeg'>
-        <button data-speed='fast' title='~0.4 s per move'>⚡ Fast</button>
-        <button data-speed='balanced' class='active' title='~1.2 s per move'>⚖ Balanced</button>
-        <button data-speed='deep' title='~2.5 s per move'>🔍 Deep</button>
+      <div class='seg' id='speedSeg' role='group' aria-label='Review speed'>
+        <button data-speed='fast' title='~0.4 s per move' aria-pressed='false'>⚡ Fast</button>
+        <button data-speed='balanced' class='active' title='~1.2 s per move' aria-pressed='true'>⚖ Balanced</button>
+        <button data-speed='deep' title='~2.5 s per move' aria-pressed='false'>🔍 Deep</button>
       </div>
-      <div class='row'>
+      <div class='row wrap'>
         <button id='runReviewBtn' class='primary'>▶ Game Review</button>
         <button id='stopReviewBtn' class='hidden'>⏹ Stop</button>
+        <button id='exitReviewBtn' class='hidden' title='Back to the live game (Esc)'>✕ Exit review</button>
       </div>
       <div id='reviewSummary' class='review-summary'></div>
       <div id='badgeLegend' class='legend hidden'></div>
       <div id='reviewBar' class='reviewbar hidden'><div id='reviewBarFill'></div></div>
-      <div class='navgrid'>
-        <button id='firstBtn' title='Start of game (Home)'>⏮</button>
-        <button id='prevBtn' title='Previous move (←)'>◀</button>
-        <button id='nextBtn' title='Next move (→)'>▶</button>
-        <button id='lastBtn' title='End of game (End)'>⏭</button>
-        <button id='prevMistBtn' class='navbad' title='Previous mistake ([)'>⚠ ◀</button>
-        <button id='nextMistBtn' class='navbad' title='Next mistake (])'>⚠ ▶</button>
+      <div class='navgrid' role='group' aria-label='Review navigation'>
+        <button id='firstBtn' title='Start of game (Home)' aria-label='First position'>⏮</button>
+        <button id='prevBtn' title='Previous move (←)' aria-label='Previous move'>◀</button>
+        <button id='nextBtn' title='Next move (→)' aria-label='Next move'>▶</button>
+        <button id='lastBtn' title='End of game (End)' aria-label='Last position'>⏭</button>
+        <button id='prevMistBtn' class='navbad' title='Previous mistake ([)' aria-label='Previous mistake'>⚠ ◀</button>
+        <button id='nextMistBtn' class='navbad' title='Next mistake (])' aria-label='Next mistake'>⚠ ▶</button>
       </div>
       <label class='chk'><input type='checkbox' id='showBestChk' checked/> best line</label>
       <div class='kbd-hint muted'>← → step through the game · [ ] jump between mistakes</div>
-      <div class='moves-head'><span>Moves</span><span class='muted'>click a move to jump</span></div>
-      <ol id='reviewMoves' class='moves review-moves'></ol>
+      <div class='moves-head hidden' id='reviewMovesHead'><span>Moves</span><span class='muted'>click a move to jump</span></div>
+      <ol id='reviewMoves' class='moves review-moves' aria-label='Reviewed moves'></ol>
       <div id='engineLine' class='engine-line muted'>Engine ready.</div>
       <div class='row wrap'>
-        <input id='pgnIn' placeholder='Paste PGN here to load…'/>
+        <textarea id='pgnIn' rows='3' placeholder='Paste PGN here to load…' aria-label='PGN to load'></textarea>
         <button id='loadPgnBtn'>Load PGN</button>
       </div>
       <div class='row wrap'>
-        <input id='fenIn' placeholder='Or paste FEN…'/>
+        <input id='fenIn' placeholder='Or paste FEN…' aria-label='FEN to load'/>
         <button id='loadFenBtn'>Load FEN</button>
       </div>
     </div>
-    <div id='panelBots' class='panel hidden'>
+    <div id='panelBots' class='panel hidden' role='tabpanel' aria-labelledby='tabBots'>
       <h2>Bot ratings</h2>
       <p class='muted'>These bots are powered by Stockfish 19 in your browser, limited to each rating with Skill Level / UCI_Elo. The eval bar and Game Review use full-strength Stockfish.</p>
       <div id='botTable'></div>
@@ -150,9 +157,9 @@
 <footer class='foot'>
   <span>Stockfish 19 + chess.js · runs locally · GitHub Pages</span>
 </footer>
-<script src='./stockfish-preload.js?v=polish7'></script>
-<script src='./app.js?v=polish7'></script>
-<script src='./sf-core.js?v=polish7'></script>
-<script src='./sf-review.js?v=polish7'></script>
+<script src='./stockfish-preload.js?v=polish23'></script>
+<script src='./app.js?v=polish23'></script>
+<script src='./sf-core.js?v=polish23'></script>
+<script src='./sf-review.js?v=polish23'></script>
 </body>
 </html>

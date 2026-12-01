@@ -622,6 +622,9 @@ function init(){
     var tag=(e.target&&e.target.tagName)||'';
     if(tag==='INPUT'||tag==='TEXTAREA'||tag==='SELECT'){return;}
     if(e.key==='Escape'){e.preventDefault();exitReview();return;}
+    /* A running review has no complete line yet: stepping it would paint a
+       partial board and nav bar while Stockfish is still searching. */
+    if(busy){return;}
     if(e.key==='ArrowLeft'){e.preventDefault();renderReviewAt(review.p-1);}
     if(e.key==='ArrowRight'){e.preventDefault();renderReviewAt(review.p+1);}
     if(e.key==='['){e.preventDefault();jumpMistake(-1);}

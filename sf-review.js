@@ -487,10 +487,14 @@ function runDeepReview(){
   if(sum){sum.appendChild(el('div','muted','Review ('+b0.label+'): Stockfish searches every move up to depth '+b0.depth+' ('+(b0.ms/1000).toFixed(1)+' s per position max)…'));}
   if(lineEl){lineEl.textContent='Loading Stockfish…';}
   setProgress(0,sans.length+1);
-  var tab=$('tabAnalyse');
-  if(tab&&$('panelAnalyse')&&$('panelAnalyse').classList.contains('hidden')){tab.click();}
-  /* the button that launched the review may now be hidden; keep keyboard focus */
-  if(tab&&$('panelAnalyse')&&!$('panelAnalyse').contains(document.activeElement)){tab.focus();}
+  var tab=$('tabAnalyse'),panel=$('panelAnalyse');
+  if(tab&&panel&&panel.classList.contains('hidden')){tab.click();}
+  /* The launching button may now be hidden (it lives in the Play panel). Move
+     focus into the review panel rather than onto the Analyse tab: on a tab the
+     section arrow-keys switch sections, so ← → would never step the review. */
+  if(panel&&!panel.contains(document.activeElement)){
+    try{panel.focus({preventScroll:true});}catch(e){panel.focus();}
+  }
   SF.startEngine().then(async function(){
     if(myRun!==runSeq){return;}
     if(lineEl){lineEl.textContent='Stockfish: searching position 1/'+(sans.length+1)+'…';}

@@ -275,7 +275,7 @@ function showBoardNav(on){
   if(document.body){document.body.classList.toggle('reviewnav',!!on);}
 }
 function jumpMistake(dir){
-  if(!review){return;}
+  if(!review||busy){return;}
   var i;
   var lineEl=$('engineLine');
   if(dir>0){
@@ -291,7 +291,9 @@ function jumpMistake(dir){
   }
 }
 function renderReviewAt(p){
-  if(!review){return;}
+  /* Only a finished line can be stepped: while Stockfish is still searching,
+     a nav/graph click would paint a partial board and an incomplete report. */
+  if(!review||busy){return;}
   p=Math.max(0,Math.min(review.classes.length,p));
   review.p=p;
   var g=new Orig(review.startFen),i,line,status,mv,map={},from,rank,cls;
